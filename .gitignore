@@ -10,4 +10,5 @@ sam2/
 GroundingDINO/
 results/
 
-venv/.venv
+.venv
+venv
