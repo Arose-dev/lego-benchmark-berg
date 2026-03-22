@@ -1,138 +1,67 @@
-# VADAR: Visual Agentic AI for Spatial Reasoning with a Dynamic API
+# LEGO-Puzzles Spatial Reasoning Pipeline
 
-This is the code for the paper [Visual Agentic AI for Spatial Reasoning with a Dynamic API](https://glab-caltech.github.io/vadar/) by [Damiano Marsili](https://damianomarsili.github.io/), [Rohun Agrawal](https://rohunagrawal.github.io), [Yisong Yue](http://www.yisongyue.com/) and [Georgia Gkioxari](https://gkioxari.github.io/).
+A program synthesis pipeline for evaluating spatial reasoning on the [LEGO-Puzzles benchmark](https://huggingface.co/datasets/). Given an image of a LEGO scene and a question, the pipeline generates and executes a Python program to produce an answer.
 
-### [Project Page](https://glab-caltech.github.io/vadar/) | [Paper](https://arxiv.org/abs/2502.06787) | [Dataset](https://huggingface.co/datasets/dmarsili/Omni3D-Bench) | [BibTeX](#Citation)
+## How It Works
 
-![image](docs/method-figure.png)
+The pipeline runs in four stages:
 
-## Quickstart
-Clone the repo:
+1. **Signature Agent** — generates function signatures for tools needed to answer the question
+2. **API Agent** — implements those tool functions using vision models
+3. **Program Agent** — writes a program using the generated API to answer the question
+4. **Execution** — runs the program and scores the result against the ground truth
+
+The LLM (configurable via environment variables) handles all text/code generation. Vision tasks use SAM2, UniDepth, and GroundingDINO loaded locally.
+
+## Setup
+
 ```bash
-git clone https://github.com/damianomarsili/VADAR.git
-```
-Setup environment and download models:
-```bash
-cd VADAR
-python -m venv venv
-source venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 sh setup.sh
-echo YOUR_OPEN_API_KEY > api.key
 ```
 
-Note: This setup assumes CUDA 12.2 and Python 3.10. If using a different version of CUDA, replace the `--index-url` in `setup.sh` with a CUDA runtime that is compatible with your CUDA version. For example, for CUDA 11.8, replace with `--index-url https://download.pytorch.org/whl/cu118`.
+Requires CUDA 12.2 and Python 3.10. For other CUDA versions, update the `--index-url` in `setup.sh` accordingly.
 
-**Windows:** The Python code is Windows-compatible. `setup.sh` and `download_data.sh` are bash scripts—run them in Git Bash or WSL, or follow the same steps manually in PowerShell (e.g. `python -m venv venv`, then `.\venv\Scripts\activate`). On Windows, execution timeouts are disabled (Unix-only `SIGALRM`); long-running programs will not be auto-terminated.
+## Configuration
 
-VADAR uses [SAM2](https://github.com/facebookresearch/sam2), [UniDepth](https://github.com/lpiccinelli-eth/UniDepth) and [GroundingDINO](https://github.com/IDEA-Research/GroundingDINO).
+Set the following environment variables before running (no config file needed):
 
-For a quick exploration of VADAR's functionality, we have compiled a notebook `demo-notebook/quickstart.ipynb`. For evaluating on larger datasets, please refer to the "Evaluating VADAR" section below.
+| Variable | Description | Example |
+|---|---|---|
+| `API_KEY` | Your LLM provider API key | `export API_KEY=...` |
+| `API_BASE_URL` | Your provider's OpenAI-compatible base URL | `export API_BASE_URL=https://api.fireworks.ai/inference/v1` |
+| `MODEL_NAME` | Model to use for text/code generation | `export MODEL_NAME=accounts/fireworks/models/llama-v3p1-70b-instruct` |
 
-## Omni3D-Bench
-Omni3D-Bench contains 500 (image, question, answer) tuples of diverse real-world scenes sourced from [Omni3D](https://github.com/facebookresearch/omni3d). The dataset is released under the Creative Commons Non-Commercial license. View samples from the dataset [here](https://glab-caltech.github.io/vadar/omni3d-bench.html).
+Any OpenAI-compatible API works (Parasail, Fireworks, OpenAI, etc.).
 
-![image](docs/omni3d-bench.png)
+## Running
 
-#### Downloading the Benchmark
-Omni3D-Bench is hosted on [HuggingFace](https://huggingface.co/datasets/dmarsili/Omni3D-Bench). The benchmark can be accessed with the following code:
-
-```
-from datasets import load_dataset
-dataset = load_dataset("dmarsili/Omni3D-Bench")
-```
-
-Additionally, a `.zip` of the dataset can be downloaded at the above link.
-
-#### Annotations
-Samples in Omni3D-Bench consist of images, questions, and ground-truth answers. The annotations can be loaded as a python dictonary with the following format:
-
-```
-<!-- annotations.json -->
-{
-    "questions": [
-        {
-            "image_index"               : str, image ID
-            "question_index"            : str, question ID
-            "image"                     : PIL Image, image for query
-            "question"                  : str, query
-            "answer_type"               : str, expected answer type - {int, float, str}
-            "answer"                    : str|int|float, ground truth response to the query
-        },
-        {
-            ...
-        },
-        ...
-    ]
-}
-```
-
-## Evaluating VADAR
-Both Omni3D-Bench and the subset of CLEVR used in the paper can be downloaded with:
 ```bash
-sh download_data.sh
+# LEGO-Lite subset (default)
+python run_lego.py
+
+# Full benchmark (~1100 questions)
+python run_lego.py --full
+
+# Small test run
+python run_lego.py --max-questions 20
+
+# Use a pre-downloaded TSV
+python run_lego.py --tsv-path data/lego/LEGO.tsv
+
+# Skip vision model loading (for testing the pipeline only)
+python run_lego.py --max-questions 5 --stub
 ```
 
-You can use a custom dataset by placing it in the `data` directory. Your dataset folder should contain an `images` folder and an annotations.json in the format specified in the "Omni3D-Bench" section above.
+## Output
 
-To evaluate VADAR, run the following code:
-```bash
-python evaluate.py --annotations-json data/[DATASET_NAME]/annotations.json --image-pth data/[DATASET_NAME]/images/
-```
-Note: If evaluating VADAR on the CLEVR or GQA datasets, add the additional `--dataset clevr OR gqa` tag. If omitted, the prompts and API for Omni3D-Bench will be used.
-
-The evaluation script will produce the following files:
+Results are saved to `~/results/lego_<timestamp>/`:
 
 ```
-results/[timestamp]/
-├── signature_generator # signatures generated by Signature Agent
-│   ├── image_1_question_2.html        
-│   ├── image_5_question_8.html 
-│   ├── image_9_question_14.html 
-│   └── ...
-├── api_generator # method implementations generated by API Agent
-│   ├── method_1
-│   │   ├── executable_program.py   # python implementation of method
-│   │   └── result.json             # Unit test result
-│   ├── method_2
-│   │   ├── executable_program.py   # python implementation of method
-│   │   └── result.json             # Unit test result
-│   ├── ...    
-│   └── api.json                    # JSON of generated API.
-├── program_generator # programs generated by Program Agent
-│   ├── image_0_question_0.html        
-│   ├── image_0_question_1.html 
-│   ├── image_1_question_2.html 
-│   ├── ...
-│   └── programs.json               # JSON of generated programs.
-├── program_execution # execution log of programs.
-│   ├── image_0_questions_0
-│   │   ├── executable_program.py   # python implementation of query solution
-│   │   ├── result.json             # JSON of program output
-│   │   └── trace.html              # Visualization of output trace.
-│   ├── image_0_questions_1
-│   │   ├── executable_program.py   # python implementation of query solution
-│   │   ├── result.json             # JSON of program output
-│   │   └── trace.html              # Visualization of output trace.
-│   ├── ...    
-│   └── execution.json              # JSON of experiment execution
-├── execution.csv                   # CSV with full execution log.
-└── results.txt                     # Summarized Results
+lego_<timestamp>/
+├── program_generator/       # per-question generated programs (.html)
+├── program_execution/       # per-question execution traces and outputs
+├── execution.csv            # full execution log
+└── results.txt              # per-category accuracy summary
 ```
-## Results
-See [`RESULTS.md`](RESULTS.md) for detailed VADAR performance on Omni3D-Bench, CLEVR, and GQA, as well as comparison with other methods.
-
-## Citation
-If you use VADAR or the Omni3D-Bench dataset in your research, please use the following BibTeX entry.
-
-```bibtex
-@inproceedings{Marsili_2025_CVPR,
-    author    = {Marsili, Damiano and Agrawal, Rohun and Yue, Yisong and Gkioxari, Georgia},
-    title     = {Visual Agentic AI for Spatial Reasoning with a Dynamic API},
-    booktitle = {Proceedings of the Computer Vision and Pattern Recognition Conference (CVPR)},
-    month     = {June},
-    year      = {2025},
-    pages     = {19446-19455}
-}
-```
-
-
