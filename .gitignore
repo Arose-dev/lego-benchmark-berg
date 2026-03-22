@@ -1,0 +1,13 @@
+*__pycache__
+
+*.key
+.env
+*.csv
+
+data/
+UniDepth/
+sam2/
+GroundingDINO/
+results/
+
+venv/
